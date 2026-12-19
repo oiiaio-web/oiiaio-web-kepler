@@ -1,0 +1,53 @@
+name: Publish Wheels to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build Wheels 的 run id；留空则取最近一次成功的构建'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      INPUT_RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Resolve run id
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_RUN_ID}" ]; then
+            RID="${INPUT_RUN_ID}"
+          else
+            RID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow=build.yml --status=success --limit=1 --json databaseId --jq '.[0].databaseId')
+          fi
+          test -n "$RID"
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+          echo "将发布 run: $RID"
+
+      - name: Download artifacts of that run
+        run: |
+          set -euo pipefail
+          mkdir -p raw dist
+          gh run download "${{ steps.resolve.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir raw
+          find raw -name '*.whl' -exec cp {} dist/ \;
+          ls -l dist
+
+      - name: Publish to PyPI
+        if: ${{ env.PYPI_TOKEN != '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist
+
+      - name: Skip notice
+        if: ${{ env.PYPI_TOKEN == '' }}
+        run: echo "::error::PYPI_API_TOKEN 未配置，无法发布"
