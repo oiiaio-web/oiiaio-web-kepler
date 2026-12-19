@@ -7,23 +7,40 @@ on:
   workflow_dispatch:
 
 jobs:
-  build_linux:
+  # cibuildwheel 3.0.0 起已移除 Python 3.8，cp38 只能用 2.x 线构建。
+  # cibuildwheel >= 3.0.0 dropped Python 3.8, so cp38 needs the 2.x line.
+  linux_cp38:
+    name: Linux cp38
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build wheels (cp38)
+        uses: pypa/cibuildwheel@v2.23.4
+        env:
+          CIBW_BUILD: cp38-*
+          CIBW_ARCHS_LINUX: x86_64 aarch64
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux2014
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux2014
+
+      - name: Upload Linux wheels (cp38)
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-wheels-cp38
+          path: ./wheelhouse/*.whl
+
+  linux_modern:
     name: Linux ${{ matrix.py }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # cibuildwheel 3.0.0 起已移除 Python 3.8，cp38 只能用 2.x 构建。
-          # cibuildwheel >= 3.0.0 dropped Python 3.8, so cp38 needs the 2.x line.
-          - py: cp38
-            cibw: v2.23.4
-          - py: cp312
-            cibw: v4.4.0
-          - py: cp314
-            cibw: v4.4.0
-          - py: cp315
-            cibw: v4.4.0
+        py: [cp312, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +50,7 @@ jobs:
           platforms: arm64
 
       - name: Build wheels (${{ matrix.py }})
-        uses: pypa/cibuildwheel@${{ matrix.cibw }}
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_LINUX: x86_64 aarch64
@@ -46,26 +63,36 @@ jobs:
           name: linux-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
 
-  build_macos:
+  macos_cp38:
+    name: macOS cp38
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build wheels (cp38)
+        uses: pypa/cibuildwheel@v2.23.4
+        env:
+          CIBW_BUILD: cp38-*
+          CIBW_ARCHS_MACOS: x86_64 arm64
+
+      - name: Upload macOS wheels (cp38)
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-wheels-cp38
+          path: ./wheelhouse/*.whl
+
+  macos_modern:
     name: macOS ${{ matrix.py }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - py: cp38
-            cibw: v2.23.4
-          - py: cp312
-            cibw: v4.4.0
-          - py: cp314
-            cibw: v4.4.0
-          - py: cp315
-            cibw: v4.4.0
+        py: [cp312, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
 
       - name: Build wheels (${{ matrix.py }})
-        uses: pypa/cibuildwheel@${{ matrix.cibw }}
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_MACOS: x86_64 arm64
@@ -78,7 +105,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: [build_linux, build_macos]
+    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern]
     runs-on: ubuntu-latest
     env:
       PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
