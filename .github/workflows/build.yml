@@ -56,20 +56,24 @@ jobs:
   linux_modern:
     name: Linux ${{ matrix.py }}
     runs-on: ubuntu-latest
-    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
+    # 注意：matrix 不能出现在 job 级 if（会被判为无效 workflow），版本过滤放在 step 级。
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     strategy:
       fail-fast: false
       matrix:
         py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
 
       - name: Set up QEMU
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
 
       - name: Build wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.py }}-*
@@ -78,6 +82,7 @@ jobs:
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux2014
 
       - name: Upload Linux wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: actions/upload-artifact@v4
         with:
           name: linux-wheels-${{ matrix.py }}
@@ -105,21 +110,24 @@ jobs:
   macos_modern:
     name: macOS ${{ matrix.py }}
     runs-on: macos-latest
-    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     strategy:
       fail-fast: false
       matrix:
         py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
 
       - name: Build wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_MACOS: x86_64 arm64
 
       - name: Upload macOS wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: actions/upload-artifact@v4
         with:
           name: macos-wheels-${{ matrix.py }}
@@ -147,21 +155,24 @@ jobs:
   windows_modern:
     name: Windows ${{ matrix.py }}
     runs-on: windows-latest
-    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.windows) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
     strategy:
       fail-fast: false
       matrix:
         py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
 
       - name: Build wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_WINDOWS: AMD64
 
       - name: Upload Windows wheels (${{ matrix.py }})
+        if: ${{ github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py)) }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-wheels-${{ matrix.py }}
