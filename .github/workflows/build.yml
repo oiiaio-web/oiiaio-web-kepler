@@ -18,14 +18,19 @@ on:
         description: '构建 sdist 源码包'
         type: boolean
         default: true
+      pys:
+        description: '只构建这些版本（逗号分隔），如 cp39,cp313,cp316'
+        type: string
+        default: 'cp39,cp310,cp311,cp312,cp313,cp314,cp315,cp316'
 
+# 版本过滤：push tag 时全量构建；手动触发时按 pys 列表挑版本，避免重复上传已存在的文件。
 jobs:
   # cibuildwheel 3.0.0 起已移除 Python 3.8，cp38 只能用 2.x 线构建。
   # cibuildwheel >= 3.0.0 dropped Python 3.8, so cp38 needs the 2.x line.
   linux_cp38:
     name: Linux cp38
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), ',cp38,')) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,11 +56,11 @@ jobs:
   linux_modern:
     name: Linux ${{ matrix.py }}
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
     strategy:
       fail-fast: false
       matrix:
-        py: [cp312, cp314, cp315]
+        py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
 
@@ -81,7 +86,7 @@ jobs:
   macos_cp38:
     name: macOS cp38
     runs-on: macos-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), ',cp38,')) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -100,11 +105,11 @@ jobs:
   macos_modern:
     name: macOS ${{ matrix.py }}
     runs-on: macos-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
     strategy:
       fail-fast: false
       matrix:
-        py: [cp312, cp314, cp315]
+        py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
 
@@ -123,7 +128,7 @@ jobs:
   windows_cp38:
     name: Windows cp38
     runs-on: windows-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.windows) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), ',cp38,')) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -142,11 +147,11 @@ jobs:
   windows_modern:
     name: Windows ${{ matrix.py }}
     runs-on: windows-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.windows) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), format(',{0},', matrix.py))) }}
     strategy:
       fail-fast: false
       matrix:
-        py: [cp312, cp314, cp315]
+        py: [cp39, cp310, cp311, cp312, cp313, cp314, cp315]
     steps:
       - uses: actions/checkout@v4
 
@@ -161,6 +166,85 @@ jobs:
         with:
           name: windows-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
+
+  # CPython 3.16 目前只有 alpha（3.16.0a2），cibuildwheel 4.4.0 的安装器清单里还没有 cp316，
+  # 所以这里直接用 python-build-standalone 的解释器自己编。
+  # CPython 3.16 is still alpha; cibuildwheel 4.4.0 has no cp316 installer, so build with PBS.
+  windows_cp316:
+    name: Windows cp316 (prerelease)
+    runs-on: windows-latest
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.windows) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), ',cp316,')) }}
+    env:
+      PBS_URL: https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.16.0a2%2B20261208-x86_64-pc-windows-msvc-install_only.tar.gz
+      PBS_SHA256: 29cda319247247d5ffc302df7b59719121a06408a58f8f5c9e384e2378d654ea
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CPython 3.16 (python-build-standalone)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $env:PBS_URL -OutFile pbs.tgz
+          $h = (Get-FileHash pbs.tgz -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:PBS_SHA256) { throw "sha256 mismatch: $h" }
+          New-Item -ItemType Directory py316 | Out-Null
+          tar -xzf pbs.tgz -C py316 --strip-components=1
+          ./py316/python.exe -V
+          ./py316/python.exe -m pip install --upgrade build
+
+      - name: Build wheel
+        shell: pwsh
+        run: |
+          ./py316/python.exe -m build --wheel --outdir dist-cp316
+          Get-ChildItem dist-cp316
+
+      - name: Upload Windows wheels (cp316)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheels-cp316
+          path: dist-cp316/*.whl
+
+  macos_cp316:
+    name: macOS cp316 ${{ matrix.arch }} (prerelease)
+    runs-on: ${{ matrix.runner }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.wheels) && (github.event_name != 'workflow_dispatch' || contains(format(',{0},', inputs.pys), ',cp316,')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-13
+            pbs_url: https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.16.0a2%2B20261208-x86_64-apple-darwin-install_only.tar.gz
+            pbs_sha256: e6f0a760e37f99d3a160e0fc1d2d89f2835c42146550b76588e45dd73930d98c
+          - arch: arm64
+            runner: macos-latest
+            pbs_url: https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.16.0a2%2B20261208-aarch64-apple-darwin-install_only.tar.gz
+            pbs_sha256: 4dc5f009fdbdd1c8d25426e0b3bf947ea793bfdc795e978cd10975d2499c200d
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CPython 3.16 (python-build-standalone)
+        run: |
+          set -euo pipefail
+          curl -fsSL "${{ matrix.pbs_url }}" -o pbs.tgz
+          echo "${{ matrix.pbs_sha256 }}  pbs.tgz" | shasum -a 256 -c -
+          mkdir -p py316
+          tar -xzf pbs.tgz -C py316 --strip-components=1
+          ./py316/bin/python3.16 -V
+          ./py316/bin/python3.16 -m pip install --upgrade build
+
+      - name: Build wheel
+        run: |
+          set -euo pipefail
+          ./py316/bin/python3.16 -m build --wheel --outdir dist-cp316
+          ls -l dist-cp316
+
+      - name: Upload macOS wheels (cp316 ${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-wheels-cp316-${{ matrix.arch }}
+          path: dist-cp316/*.whl
 
   sdist:
     name: Source distribution (sdist)
@@ -188,7 +272,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern, windows_cp38, windows_modern, sdist]
+    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern, windows_cp38, windows_modern, windows_cp316, macos_cp316, sdist]
     runs-on: ubuntu-latest
     # 允许"只构建部分产物"时仍触发发布：被跳过的 job 不算失败。
     if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}

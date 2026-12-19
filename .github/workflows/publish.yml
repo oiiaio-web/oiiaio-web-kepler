@@ -48,3 +48,5 @@ jobs:
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: dist
+          # 追加文件到同一版本时，已存在的同名文件跳过，不中断整批上传。
+          skip-existing: true
