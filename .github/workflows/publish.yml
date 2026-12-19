@@ -8,15 +8,17 @@ on:
         required: false
         default: ''
 
+# PyPI 端已配置 Trusted Publisher：oiiaio-web/oiiaio-web-kepler :: publish.yml :: 任意环境
+# Trusted Publishing 需要 OIDC（id-token: write），不再使用任何 API Token。
 permissions:
   contents: read
   actions: read
+  id-token: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     env:
-      PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       INPUT_RUN_ID: ${{ inputs.run_id }}
     steps:
@@ -39,15 +41,10 @@ jobs:
           mkdir -p raw dist
           gh run download "${{ steps.resolve.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir raw
           find raw -name '*.whl' -exec cp {} dist/ \;
+          echo "共 $(ls dist | wc -l) 个 wheel:"
           ls -l dist
 
-      - name: Publish to PyPI
-        if: ${{ env.PYPI_TOKEN != '' }}
+      - name: Publish to PyPI (Trusted Publishing / OIDC)
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
           packages-dir: dist
-
-      - name: Skip notice
-        if: ${{ env.PYPI_TOKEN == '' }}
-        run: echo "::error::PYPI_API_TOKEN 未配置，无法发布"

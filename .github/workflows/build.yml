@@ -107,26 +107,16 @@ jobs:
     name: Publish to PyPI
     needs: [linux_cp38, linux_modern, macos_cp38, macos_modern]
     runs-on: ubuntu-latest
-    env:
-      PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    # 发布本身交给 publish.yml（PyPI Trusted Publisher 绑定的就是那个文件名），
+    # 这里只负责把本次 run_id 传过去，避免 OIDC 绑定失效。
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - name: Download all wheels
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          pattern: '*-wheels-*'
-          merge-multiple: true
-
-      - name: List collected wheels
-        run: ls -l dist
-
-      - name: Publish to PyPI
-        if: ${{ env.PYPI_TOKEN != '' }}
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          packages-dir: dist
-
-      - name: Skip notice
-        if: ${{ env.PYPI_TOKEN == '' }}
-        run: echo "::warning::PYPI_API_TOKEN 未配置，已跳过 PyPI 上传"
+      - name: Dispatch publish.yml for this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f run_id=${{ github.run_id }}
+          echo "已触发 publish.yml，run_id=${{ github.run_id }}"
