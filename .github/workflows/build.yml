@@ -224,16 +224,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # macos-13（Intel 镜像）已不再提供，改为在 arm64 runner 上用 Rosetta 跑 x86_64 解释器原生构建，
+          # 这样产出的 wheel tag 与二进制架构一致，不做交叉编译。
           - arch: x86_64
-            runner: macos-13
+            runner: macos-latest
+            rosetta: 'true'
             pbs_url: https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.16.0a2%2B20261208-x86_64-apple-darwin-install_only.tar.gz
             pbs_sha256: e6f0a760e37f99d3a160e0fc1d2d89f2835c42146550b76588e45dd73930d98c
           - arch: arm64
             runner: macos-latest
+            rosetta: 'false'
             pbs_url: https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.16.0a2%2B20261208-aarch64-apple-darwin-install_only.tar.gz
             pbs_sha256: 4dc5f009fdbdd1c8d25426e0b3bf947ea793bfdc795e978cd10975d2499c200d
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Rosetta (needed for x86_64 build on arm64 runner)
+        if: ${{ matrix.rosetta == 'true' }}
+        run: sudo softwareupdate --install-rosetta --agree-to-license
 
       - name: Install CPython 3.16 (python-build-standalone)
         run: |
@@ -242,13 +250,24 @@ jobs:
           echo "${{ matrix.pbs_sha256 }}  pbs.tgz" | shasum -a 256 -c -
           mkdir -p py316
           tar -xzf pbs.tgz -C py316 --strip-components=1
-          ./py316/bin/python3.16 -V
-          ./py316/bin/python3.16 -m pip install --upgrade build
+          if [ "${{ matrix.rosetta }}" = "true" ]; then
+            arch -x86_64 ./py316/bin/python3.16 -V
+            arch -x86_64 ./py316/bin/python3.16 -m pip install --upgrade build
+            arch -x86_64 ./py316/bin/python3.16 -c "import sysconfig; print('target:', sysconfig.get_platform())"
+          else
+            ./py316/bin/python3.16 -V
+            ./py316/bin/python3.16 -m pip install --upgrade build
+            ./py316/bin/python3.16 -c "import sysconfig; print('target:', sysconfig.get_platform())"
+          fi
 
       - name: Build wheel
         run: |
           set -euo pipefail
-          ./py316/bin/python3.16 -m build --wheel --outdir dist-cp316
+          if [ "${{ matrix.rosetta }}" = "true" ]; then
+            arch -x86_64 ./py316/bin/python3.16 -m build --wheel --outdir dist-cp316
+          else
+            ./py316/bin/python3.16 -m build --wheel --outdir dist-cp316
+          fi
           ls -l dist-cp316
 
       - name: Upload macOS wheels (cp316 ${{ matrix.arch }})
