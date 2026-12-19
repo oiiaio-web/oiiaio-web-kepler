@@ -4,10 +4,26 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 jobs:
   build_linux:
+    name: Linux ${{ matrix.py }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # cibuildwheel 3.0.0 起已移除 Python 3.8，cp38 只能用 2.x 构建。
+          # cibuildwheel >= 3.0.0 dropped Python 3.8, so cp38 needs the 2.x line.
+          - py: cp38
+            cibw: v2.23.4
+          - py: cp312
+            cibw: v4.4.0
+          - py: cp314
+            cibw: v4.4.0
+          - py: cp315
+            cibw: v4.4.0
     steps:
       - uses: actions/checkout@v4
 
@@ -16,33 +32,74 @@ jobs:
         with:
           platforms: arm64
 
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v2.21.3
+      - name: Build wheels (${{ matrix.py }})
+        uses: pypa/cibuildwheel@${{ matrix.cibw }}
         env:
-          CIBW_BUILD: cp38-* cp315-*
+          CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_LINUX: x86_64 aarch64
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux2014
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux2014
 
-      - name: Upload Linux wheels
+      - name: Upload Linux wheels (${{ matrix.py }})
         uses: actions/upload-artifact@v4
         with:
-          name: linux-wheels
+          name: linux-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
 
   build_macos:
+    name: macOS ${{ matrix.py }}
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - py: cp38
+            cibw: v2.23.4
+          - py: cp312
+            cibw: v4.4.0
+          - py: cp314
+            cibw: v4.4.0
+          - py: cp315
+            cibw: v4.4.0
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v2.21.3
+      - name: Build wheels (${{ matrix.py }})
+        uses: pypa/cibuildwheel@${{ matrix.cibw }}
         env:
-          CIBW_BUILD: cp38-* cp315-*
+          CIBW_BUILD: ${{ matrix.py }}-*
           CIBW_ARCHS_MACOS: x86_64 arm64
 
-      - name: Upload macOS wheels
+      - name: Upload macOS wheels (${{ matrix.py }})
         uses: actions/upload-artifact@v4
         with:
-          name: macos-wheels
+          name: macos-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
+
+  publish:
+    name: Publish to PyPI
+    needs: [build_linux, build_macos]
+    runs-on: ubuntu-latest
+    env:
+      PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    steps:
+      - name: Download all wheels
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: '*-wheels-*'
+          merge-multiple: true
+
+      - name: List collected wheels
+        run: ls -l dist
+
+      - name: Publish to PyPI
+        if: ${{ env.PYPI_TOKEN != '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist
+
+      - name: Skip notice
+        if: ${{ env.PYPI_TOKEN == '' }}
+        run: echo "::warning::PYPI_API_TOKEN 未配置，已跳过 PyPI 上传"
