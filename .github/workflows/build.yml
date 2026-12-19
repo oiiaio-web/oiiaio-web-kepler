@@ -5,6 +5,15 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      wheels:
+        description: '构建 wheel'
+        type: boolean
+        default: true
+      sdist:
+        description: '构建 sdist 源码包'
+        type: boolean
+        default: true
 
 jobs:
   # cibuildwheel 3.0.0 起已移除 Python 3.8，cp38 只能用 2.x 线构建。
@@ -12,6 +21,7 @@ jobs:
   linux_cp38:
     name: Linux cp38
     runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +47,7 @@ jobs:
   linux_modern:
     name: Linux ${{ matrix.py }}
     runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +77,7 @@ jobs:
   macos_cp38:
     name: macOS cp38
     runs-on: macos-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,6 +96,7 @@ jobs:
   macos_modern:
     name: macOS ${{ matrix.py }}
     runs-on: macos-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.wheels }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,10 +116,36 @@ jobs:
           name: macos-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
 
+  sdist:
+    name: Source distribution (sdist)
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.sdist }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build sdist
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip build
+          python -m build --sdist --outdir dist-src
+          ls -l dist-src
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist-src/*.tar.gz
+
   publish:
     name: Publish to PyPI
-    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern]
+    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern, sdist]
     runs-on: ubuntu-latest
+    # 允许"只构建部分产物"时仍触发发布：被跳过的 job 不算失败。
+    if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     # 发布本身交给 publish.yml（PyPI Trusted Publisher 绑定的就是那个文件名），
     # 这里只负责把本次 run_id 传过去，避免 OIDC 绑定失效。
     permissions:

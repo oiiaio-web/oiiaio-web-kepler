@@ -8,8 +8,8 @@ on:
         required: false
         default: ''
 
-# PyPI 端已配置 Trusted Publisher：oiiaio-web/oiiaio-web-kepler :: publish.yml :: 任意环境
-# Trusted Publishing 需要 OIDC（id-token: write），不再使用任何 API Token。
+# PyPI 端 Trusted Publisher：oiiaio-web/oiiaio-web-kepler :: publish.yml :: 任意环境
+# 需要 OIDC（id-token: write），不使用任何 API Token。
 permissions:
   contents: read
   actions: read
@@ -40,11 +40,11 @@ jobs:
           set -euo pipefail
           mkdir -p raw dist
           gh run download "${{ steps.resolve.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir raw
-          find raw -name '*.whl' -exec cp {} dist/ \;
-          echo "共 $(ls dist | wc -l) 个 wheel:"
+          find raw \( -name '*.whl' -o -name '*.tar.gz' \) -exec cp {} dist/ \;
+          echo "共 $(ls dist | wc -l) 个文件:"
           ls -l dist
 
       - name: Publish to PyPI (Trusted Publishing / OIDC)
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: dist
