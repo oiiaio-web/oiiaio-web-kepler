@@ -7,7 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       wheels:
-        description: '构建 wheel'
+        description: '构建 Linux / macOS wheel'
+        type: boolean
+        default: true
+      windows:
+        description: '构建 Windows wheel'
         type: boolean
         default: true
       sdist:
@@ -116,6 +120,48 @@ jobs:
           name: macos-wheels-${{ matrix.py }}
           path: ./wheelhouse/*.whl
 
+  windows_cp38:
+    name: Windows cp38
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build wheels (cp38)
+        uses: pypa/cibuildwheel@v2.23.4
+        env:
+          CIBW_BUILD: cp38-*
+          CIBW_ARCHS_WINDOWS: AMD64
+
+      - name: Upload Windows wheels (cp38)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheels-cp38
+          path: ./wheelhouse/*.whl
+
+  windows_modern:
+    name: Windows ${{ matrix.py }}
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
+    strategy:
+      fail-fast: false
+      matrix:
+        py: [cp312, cp314, cp315]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build wheels (${{ matrix.py }})
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: ${{ matrix.py }}-*
+          CIBW_ARCHS_WINDOWS: AMD64
+
+      - name: Upload Windows wheels (${{ matrix.py }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheels-${{ matrix.py }}
+          path: ./wheelhouse/*.whl
+
   sdist:
     name: Source distribution (sdist)
     runs-on: ubuntu-latest
@@ -142,7 +188,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern, sdist]
+    needs: [linux_cp38, linux_modern, macos_cp38, macos_modern, windows_cp38, windows_modern, sdist]
     runs-on: ubuntu-latest
     # 允许"只构建部分产物"时仍触发发布：被跳过的 job 不算失败。
     if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
